@@ -1,25 +1,21 @@
-
 import io
 import json
+from datetime import date
 from pathlib import Path
+from typing import Literal, Optional
 
 import numpy as np
 import tensorflow as tf
 from PIL import Image, UnidentifiedImageError
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-
-
-from typing import Optional
-
 from pydantic import BaseModel, Field
 
 from soil_rules import analyse_soil
-
-from datetime import date
-from typing import Literal
 from cultivation_rules import build_cultivation_plan
 from market_intelligence import MARKET_BENCHMARKS, generate_market_forecast
+from live_market_agent import get_live_market_analysis
+from weather_agent import get_live_weather_advisory
 
 BASE_DIR = Path(__file__).parent
 MODEL_PATH = BASE_DIR / "models" / "chilli_disease_model.keras"
@@ -31,7 +27,7 @@ MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 app = FastAPI(
     title="VayalNex AI",
     description="Integrated Farmer Decision Support for chilli",
-    version="0.2.0",
+    version="0.3.0",
 )
 
 app.add_middleware(
@@ -154,6 +150,7 @@ async def predict_disease(file: UploadFile = File(...)):
         ),
     }
 
+
 class SoilAnalysisRequest(BaseModel):
     ph: Optional[float] = Field(default=None, ge=0, le=14)
     ec_ds_m: Optional[float] = Field(default=None, ge=0)
@@ -173,6 +170,7 @@ def soil_analysis(request: SoilAnalysisRequest):
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error))
 
+
 class CultivationPlanRequest(BaseModel):
     sowing_date: date
     variety_type: Literal["green", "dry"] = "green"
@@ -186,6 +184,7 @@ def cultivation_plan(request: CultivationPlanRequest):
         variety_type=request.variety_type,
         soil_status_summary=request.soil_status_summary,
     )
+
 
 class MarketForecastRequest(BaseModel):
     variety_key: Literal["dry_guntur_teja", "dry_byadgi", "green_tn_wholesale"] = "green_tn_wholesale"
@@ -204,4 +203,44 @@ def market_forecast(request: MarketForecastRequest):
         variety_key=request.variety_key,
         horizon_days=request.horizon_days,
         custom_current_price=request.custom_current_price,
+    )
+
+
+class LiveMarketRequest(BaseModel):
+    state: str
+    variety: str  # "Green Chilli" | "Guntur Teja Dry" | "Byadgi Dry"
+    horizon_days: int = Field(30, ge=7, le=90)
+    district: Optional[str] = None
+    crop_stage: Optional[str] = None
+    language: Literal["English", "Tamil", "Telugu", "Kannada", "Marathi"] = "English"
+
+
+@app.post("/api/market/live-ai-analysis")
+def live_ai_analysis(req: LiveMarketRequest):
+    return get_live_market_analysis(
+        state=req.state,
+        variety=req.variety,
+        horizon_days=req.horizon_days,
+        district=req.district,
+        crop_stage=req.crop_stage,
+        language=req.language,
+    )
+
+
+# ---------------- Upgrade #2: live weather + spray advisory ----------------
+# ---------------- Upgrade #2: live weather + spray advisory ----------------
+class WeatherAdvisoryRequest(BaseModel):
+    state: str
+    variety: str  # "Green Chilli" | "Guntur Teja Dry" | "Byadgi Dry"
+    language: Literal["English", "Tamil", "Telugu", "Kannada", "Marathi"] = "English"
+    district: Optional[str] = None
+
+
+@app.post("/api/weather/live-advisory")
+def weather_live_advisory(req: WeatherAdvisoryRequest):
+    return get_live_weather_advisory(
+        state=req.state,
+        variety=req.variety,
+        language=req.language,
+        district=req.district,
     )

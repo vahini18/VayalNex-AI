@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import LiveMarketAnalyst from "./LiveMarketAnalyst";
+import LiveWeatherAdvisory from "./LiveWeatherAdvisory";
 
 const API_BASE = "http://127.0.0.1:8000";
 
@@ -155,7 +157,7 @@ function ForecastChart({ data, unit }) {
   );
 }
 
-export default function MarketIntelligence() {
+function BenchmarkForecast() {
   const [benchmarks, setBenchmarks] = useState({});
   const [varietyKey, setVarietyKey] = useState("green_tn_wholesale");
   const [horizonDays, setHorizonDays] = useState(30);
@@ -215,7 +217,7 @@ export default function MarketIntelligence() {
   };
 
   return (
-    <div style={{ maxWidth: "960px", margin: "0 auto", padding: "2rem 1rem" }}>
+    <div style={{ paddingTop: "0.5rem" }}>
       <p
         style={{
           fontSize: "0.75rem",
@@ -491,6 +493,47 @@ export default function MarketIntelligence() {
             <p>{forecast.notice}</p>
           </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+export default function MarketIntelligence() {
+  const [tab, setTab] = useState("benchmark");
+
+  const tabBtn = (id, text) => (
+    <button
+      onClick={() => setTab(id)}
+      style={{
+        padding: "0.55rem 1.1rem",
+        marginRight: "0.5rem",
+        marginBottom: "0.5rem",
+        borderRadius: "8px",
+        cursor: "pointer",
+        border: "1px solid #d1d5db",
+        fontWeight: 600,
+        fontSize: "0.9rem",
+        background: tab === id ? "#1b4332" : "#ffffff",
+        color: tab === id ? "#ffffff" : "#111827",
+      }}
+    >
+      {text}
+    </button>
+  );
+
+  return (
+    <div style={{ maxWidth: "960px", margin: "0 auto", padding: "2rem 1rem" }}>
+      <div style={{ marginBottom: "1.25rem", display: "flex", flexWrap: "wrap" }}>
+        {tabBtn("benchmark", "Benchmark Forecast")}
+        {tabBtn("live", "Live AI Market Analyst (Real-Time)")}
+        {tabBtn("weather", "Live Weather & Spray Advisory")}
+      </div>
+      {tab === "benchmark" ? (
+        <BenchmarkForecast />
+      ) : tab === "live" ? (
+        <LiveMarketAnalyst />
+      ) : (
+        <LiveWeatherAdvisory />
       )}
     </div>
   );

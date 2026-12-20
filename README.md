@@ -29,6 +29,54 @@ VayalNex AI is an end-to-end agricultural advisory web application designed to h
 
 ---
 
+
+
+## Live AI Market Analyst (Real-Time)
+
+Beyond the built-in 2026 benchmark forecast, VayalNex AI can fetch **today's real mandi prices** and have **Claude** explain them.
+
+### Architecture
+
+```text
+React (LiveMarketAnalyst.jsx)
+   │  POST /api/market/live-ai-analysis  {state, variety, horizon_days}
+   ▼
+FastAPI (main.py) ──► live_market_agent.py
+                        1. data.gov.in Agmarknet API  → live mandi records
+                           (falls back to benchmark ranges if unavailable)
+                        2. Claude (Anthropic API)     → structured JSON advisory
+   ▲
+   └── returns { live_mandi_data, claude_analysis }
+```
+
+- **Transparency:** every response carries `data_status` (`live`, `fallback_benchmark`, or `error`), the exact `fetched_at` timestamp, and the source `arrival_date` values.
+- **Grounding:** Claude is only given the fetched records and the user's inputs, and must return strict JSON (`current_price_summary`, `trend_signal`, `sell_or_hold_advice`, `key_factors`, `data_freshness_note`, `confidence_note`).
+- **Graceful failure:** a missing key, network error or empty result never crashes the API; the UI shows an amber "fallback" badge instead.
+
+### Setup
+
+1. `pip install -r backend/requirements.txt`
+2. Copy `backend/.env.example` to `backend/.env` and add your keys:
+   - `ANTHROPIC_API_KEY` – from console.anthropic.com
+   - `DATA_GOV_API_KEY` – free from data.gov.in
+   - `CLAUDE_MODEL` (optional, default `claude-sonnet-5-5`)
+3. Start the backend: `uvicorn main:app --reload` (from `backend/`)
+4. Start the frontend: `npm run dev` (from `frontend/`)
+
+`.env` is git-ignored; never commit real keys.
+
+### New endpoint
+
+`POST /api/market/live-ai-analysis`
+
+```json
+{ "state": "Tamil Nadu", "variety": "Green Chilli", "horizon_days": 30,
+  "district": null, "crop_stage": null }
+```
+
+Returns `live_mandi_data` (records + metadata) and `claude_analysis` (structured advisory).
+
+
 ## Project Structure
 
 ```text
