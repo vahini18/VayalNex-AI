@@ -2,6 +2,159 @@ import { useEffect, useState } from "react";
 
 const API_BASE = "http://127.0.0.1:8000";
 
+function ForecastChart({ data, unit }) {
+  if (!data || data.length < 2) return null;
+
+  const width = 760;
+  const height = 260;
+  const pad = { top: 24, right: 24, bottom: 38, left: 64 };
+  const innerW = width - pad.left - pad.right;
+  const innerH = height - pad.top - pad.bottom;
+
+  const lows = data.map((d) => d.lower_bound);
+  const highs = data.map((d) => d.upper_bound);
+  const rawMin = Math.min(...lows);
+  const rawMax = Math.max(...highs);
+  const buffer = (rawMax - rawMin) * 0.15 || rawMax * 0.05 || 1;
+  const minY = Math.max(0, rawMin - buffer);
+  const maxY = rawMax + buffer;
+
+  const xScale = (i) => pad.left + (i / (data.length - 1)) * innerW;
+  const yScale = (val) => pad.top + innerH - ((val - minY) / (maxY - minY || 1)) * innerH;
+
+  const bandPoints = [
+    ...data.map((d, i) => `${xScale(i)},${yScale(d.upper_bound)}`),
+    ...data
+      .slice()
+      .reverse()
+      .map((d, i) => `${xScale(data.length - 1 - i)},${yScale(d.lower_bound)}`),
+  ].join(" ");
+
+  const expectedLine = data
+    .map((d, i) => `${xScale(i)},${yScale(d.expected_price)}`)
+    .join(" ");
+
+  const yTicks = 4;
+  const tickValues = Array.from({ length: yTicks + 1 }, (_, i) =>
+    minY + (i / yTicks) * (maxY - minY)
+  );
+
+  return (
+    <div style={{ width: "100%", overflowX: "auto" }}>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ width: "100%", height: "auto", display: "block" }}
+        role="img"
+        aria-label={`Price forecast chart in ${unit}`}
+      >
+        {tickValues.map((val, idx) => {
+          const y = yScale(val);
+          return (
+            <g key={idx}>
+              <line
+                x1={pad.left}
+                x2={width - pad.right}
+                y1={y}
+                y2={y}
+                stroke="#e5e7eb"
+                strokeDasharray="4 4"
+              />
+              <text
+                x={pad.left - 8}
+                y={y + 4}
+                textAnchor="end"
+                fontSize="11"
+                fill="#6b7280"
+              >
+                {val >= 1000 ? Math.round(val).toLocaleString("en-IN") : val.toFixed(1)}
+              </text>
+            </g>
+          );
+        })}
+
+        <polygon points={bandPoints} fill="#bbf7d0" fillOpacity="0.55" />
+
+        <polyline
+          fill="none"
+          stroke="#1b4332"
+          strokeWidth="3"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          points={expectedLine}
+        />
+
+        {data.map((d, i) => {
+          const cx = xScale(i);
+          const cy = yScale(d.expected_price);
+          return (
+            <g key={d.date}>
+              <circle cx={cx} cy={cy} r="4.5" fill="#1b4332" stroke="#ffffff" strokeWidth="2" />
+              <text
+                x={cx}
+                y={cy - 10}
+                textAnchor="middle"
+                fontSize="10.5"
+                fontWeight="600"
+                fill="#14532d"
+              >
+                {d.expected_price >= 1000
+                  ? Math.round(d.expected_price).toLocaleString("en-IN")
+                  : d.expected_price}
+              </text>
+              <text
+                x={cx}
+                y={height - 12}
+                textAnchor="middle"
+                fontSize="11"
+                fill="#4b5563"
+              >
+                +{d.day_offset}d
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+
+      <div
+        style={{
+          display: "flex",
+          gap: "1.25rem",
+          fontSize: "0.8rem",
+          color: "#4b5563",
+          marginTop: "0.5rem",
+          justifyContent: "center",
+        }}
+      >
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
+          <span
+            style={{
+              width: "14px",
+              height: "3px",
+              background: "#1b4332",
+              display: "inline-block",
+              borderRadius: "2px",
+            }}
+          />
+          Expected price ({unit})
+        </span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
+          <span
+            style={{
+              width: "14px",
+              height: "10px",
+              background: "#bbf7d0",
+              border: "1px solid #86efac",
+              display: "inline-block",
+              borderRadius: "2px",
+            }}
+          />
+          Uncertainty band (low–high)
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export default function MarketIntelligence() {
   const [benchmarks, setBenchmarks] = useState({});
   const [varietyKey, setVarietyKey] = useState("green_tn_wholesale");
@@ -277,6 +430,21 @@ export default function MarketIntelligence() {
             <p style={{ color: "#374151", fontSize: "0.9rem" }}>
               <strong>Seasonal note:</strong> {forecast.guidance.seasonal_note}
             </p>
+          </div>
+
+          {/* Visual Uncertainty Band Chart */}
+          <div
+            style={{
+              background: "#ffffff",
+              border: "1px solid #e5e7eb",
+              borderRadius: "16px",
+              padding: "1.5rem",
+            }}
+          >
+            <h2 style={{ fontSize: "1.15rem", color: "#111827", marginBottom: "0.75rem" }}>
+              Price forecast trend &amp; uncertainty band
+            </h2>
+            <ForecastChart data={forecast.forecast} unit={forecast.unit} />
           </div>
 
           {/* Forecast Table */}
