@@ -7,7 +7,8 @@ from typing import Literal, Optional
 import numpy as np
 import tensorflow as tf
 from PIL import Image, UnidentifiedImageError
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -16,6 +17,7 @@ from cultivation_rules import build_cultivation_plan
 from market_intelligence import MARKET_BENCHMARKS, generate_market_forecast
 from live_market_agent import get_live_market_analysis
 from weather_agent import get_live_weather_advisory
+from disease_vision_agent import analyse_leaf_with_gemini
 
 BASE_DIR = Path(__file__).parent
 MODEL_PATH = BASE_DIR / "models" / "chilli_disease_model.keras"
@@ -228,7 +230,6 @@ def live_ai_analysis(req: LiveMarketRequest):
 
 
 # ---------------- Upgrade #2: live weather + spray advisory ----------------
-# ---------------- Upgrade #2: live weather + spray advisory ----------------
 class WeatherAdvisoryRequest(BaseModel):
     state: str
     variety: str  # "Green Chilli" | "Guntur Teja Dry" | "Byadgi Dry"
@@ -243,4 +244,47 @@ def weather_live_advisory(req: WeatherAdvisoryRequest):
         variety=req.variety,
         language=req.language,
         district=req.district,
+    )
+
+
+# ---------------- Upgrade #3: Gemini Vision second opinion ----------------
+# Pillow reports the real format of the file; we map it to the MIME type Gemini needs.
+PIL_FORMAT_TO_MIME = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
+
+
+@app.post("/api/disease/vision-analyse")
+async def disease_vision_analyse(
+    file: UploadFile = File(...),
+    tf_predictions: str = Form("[]"),   # JSON text of the TensorFlow top-3 list
+    language: str = Form("English"),    # unknown values fall back to English in the agent
+):
+    contents = await file.read(MAX_FILE_SIZE + 1)
+    await file.close()
+
+    if not contents:
+        raise HTTPException(status_code=400, detail="The file is empty.")
+    if len(contents) > MAX_FILE_SIZE:
+        raise HTTPException(status_code=413, detail="Image size must be 10 MB or less.")
+
+    # Verify it is a real image and detect its true format (JPEG / PNG / WEBP only).
+    try:
+        with Image.open(io.BytesIO(contents)) as source:
+            source.verify()
+            image_format = source.format
+    except (UnidentifiedImageError, OSError, ValueError):
+        raise HTTPException(status_code=400, detail="The uploaded file is not a valid supported image.")
+
+    mime_type = PIL_FORMAT_TO_MIME.get(image_format)
+    if mime_type is None:
+        raise HTTPException(status_code=415, detail="Upload a JPG, PNG, or WEBP image.")
+
+    # Bad or missing predictions are not fatal; Gemini simply gets no model opinion.
+    try:
+        predictions = json.loads(tf_predictions)
+    except json.JSONDecodeError:
+        predictions = []
+
+    # Gemini call can sleep/retry, so run it in a worker thread instead of blocking the event loop.
+    return await run_in_threadpool(
+        analyse_leaf_with_gemini, contents, mime_type, predictions, language
     )
