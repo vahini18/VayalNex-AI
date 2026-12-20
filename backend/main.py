@@ -19,7 +19,7 @@ from soil_rules import analyse_soil
 from datetime import date
 from typing import Literal
 from cultivation_rules import build_cultivation_plan
-
+from market_intelligence import MARKET_BENCHMARKS, generate_market_forecast
 
 BASE_DIR = Path(__file__).parent
 MODEL_PATH = BASE_DIR / "models" / "chilli_disease_model.keras"
@@ -185,4 +185,23 @@ def cultivation_plan(request: CultivationPlanRequest):
         sowing_date=request.sowing_date,
         variety_type=request.variety_type,
         soil_status_summary=request.soil_status_summary,
+    )
+
+class MarketForecastRequest(BaseModel):
+    variety_key: Literal["dry_guntur_teja", "dry_byadgi", "green_tn_wholesale"] = "green_tn_wholesale"
+    horizon_days: int = Field(default=30, ge=7, le=90)
+    custom_current_price: Optional[float] = Field(default=None, gt=0)
+
+
+@app.get("/api/market/benchmarks")
+def market_benchmarks():
+    return MARKET_BENCHMARKS
+
+
+@app.post("/api/market/forecast")
+def market_forecast(request: MarketForecastRequest):
+    return generate_market_forecast(
+        variety_key=request.variety_key,
+        horizon_days=request.horizon_days,
+        custom_current_price=request.custom_current_price,
     )
