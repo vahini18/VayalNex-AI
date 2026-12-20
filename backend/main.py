@@ -16,6 +16,10 @@ from pydantic import BaseModel, Field
 
 from soil_rules import analyse_soil
 
+from datetime import date
+from typing import Literal
+from cultivation_rules import build_cultivation_plan
+
 
 BASE_DIR = Path(__file__).parent
 MODEL_PATH = BASE_DIR / "models" / "chilli_disease_model.keras"
@@ -169,3 +173,16 @@ def soil_analysis(request: SoilAnalysisRequest):
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error))
 
+class CultivationPlanRequest(BaseModel):
+    sowing_date: date
+    variety_type: Literal["green", "dry"] = "green"
+    soil_status_summary: Optional[str] = None
+
+
+@app.post("/api/cultivation/plan")
+def cultivation_plan(request: CultivationPlanRequest):
+    return build_cultivation_plan(
+        sowing_date=request.sowing_date,
+        variety_type=request.variety_type,
+        soil_status_summary=request.soil_status_summary,
+    )
