@@ -18,6 +18,7 @@ from market_intelligence import MARKET_BENCHMARKS, generate_market_forecast
 from live_market_agent import get_live_market_analysis
 from weather_agent import get_live_weather_advisory
 from disease_vision_agent import analyse_leaf_with_gemini
+from soilgrids_agent import get_soilgrids_profile
 
 BASE_DIR = Path(__file__).parent
 MODEL_PATH = BASE_DIR / "models" / "chilli_disease_model.keras"
@@ -287,4 +288,24 @@ async def disease_vision_analyse(
     # Gemini call can sleep/retry, so run it in a worker thread instead of blocking the event loop.
     return await run_in_threadpool(
         analyse_leaf_with_gemini, contents, mime_type, predictions, language
+    )
+# ---------------- Upgrade #4: SoilGrids live soil profile ----------------
+# ---------------- Upgrade #4: SoilGrids live soil profile ----------------
+class SoilGridsRequest(BaseModel):
+    state: str
+    district: Optional[str] = None
+    depth: str = "0-5cm"
+    include_ai_summary: bool = False
+    language: str = "English"
+
+
+@app.post("/api/soil/soilgrids-profile")
+async def soilgrids_profile(req: SoilGridsRequest):
+    return await run_in_threadpool(
+        get_soilgrids_profile,
+        req.state,
+        req.district,
+        req.depth,
+        req.include_ai_summary,
+        req.language,
     )
