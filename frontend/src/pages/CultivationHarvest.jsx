@@ -2,10 +2,67 @@ import { useState } from "react";
 
 const API_BASE = "http://127.0.0.1:8000";
 
+const STATES = ["Tamil Nadu", "Andhra Pradesh", "Karnataka", "Telangana", "Maharashtra"];
+
+const TN_DISTRICTS = [
+  "Ariyalur", "Chengalpattu", "Chennai", "Coimbatore", "Cuddalore",
+  "Dharmapuri", "Dindigul", "Erode", "Kallakurichi", "Kanchipuram",
+  "Kanyakumari", "Karur", "Krishnagiri", "Madurai", "Mayiladuthurai",
+  "Nagapattinam", "Namakkal", "Nilgiris", "Perambalur", "Pudukkottai",
+  "Ramanathapuram", "Ranipet", "Salem", "Sivaganga", "Tenkasi",
+  "Thanjavur", "Theni", "Thoothukudi", "Tiruchirappalli", "Tirunelveli",
+  "Tirupathur", "Tiruppur", "Tiruvallur", "Tiruvannamalai", "Tiruvarur",
+  "Vellore", "Viluppuram", "Virudhunagar",
+];
+
+const LANGUAGES = [
+  { value: "English", label: "English" },
+  { value: "Tamil", label: "தமிழ்" },
+  { value: "Telugu", label: "తెలుగు" },
+  { value: "Kannada", label: "ಕನ್ನಡ" },
+  { value: "Marathi", label: "मराठी" },
+];
+
+const STAGE_META = {
+  pre_sowing: { icon: "🛠️", intensity: "Medium", color: "#64748b", bg: "#f1f5f9" },
+  nursery: { icon: "🌱", intensity: "High", color: "#059669", bg: "#ecfdf5" },
+  vegetative: { icon: "🌿", intensity: "Medium", color: "#16a34a", bg: "#f0fdf4" },
+  flowering: { icon: "🌼", intensity: "High", color: "#d97706", bg: "#fffbeb" },
+  fruiting: { icon: "🌶️", intensity: "High", color: "#dc2626", bg: "#fef2f2" },
+  harvest: { icon: "🧺", intensity: "Medium", color: "#7c3aed", bg: "#f5f3ff" },
+};
+
+const PRIORITY_STYLE = {
+  low: { label: "Low priority care", bg: "#dcfce7", fg: "#166534" },
+  medium: { label: "Medium priority care", bg: "#fef3c7", fg: "#92400e" },
+  high: { label: "High priority care", bg: "#fee2e2", fg: "#991b1b" },
+};
+
+const inputStyle = {
+  width: "100%",
+  padding: "0.6rem 0.75rem",
+  borderRadius: "8px",
+  border: "1px solid #d1d5db",
+  fontSize: "0.95rem",
+  background: "#fff",
+};
+
+const labelStyle = {
+  display: "block",
+  fontSize: "0.875rem",
+  fontWeight: 600,
+  marginBottom: "0.35rem",
+};
+
 export default function CultivationHarvest() {
   const [sowingDate, setSowingDate] = useState("2026-12-20");
   const [varietyType, setVarietyType] = useState("green");
   const [soilSummary, setSoilSummary] = useState("");
+  const [stateName, setStateName] = useState(STATES[0]);
+  const [district, setDistrict] = useState("Coimbatore");
+  const [includeAi, setIncludeAi] = useState(true);
+  const [language, setLanguage] = useState("English");
+
   const [plan, setPlan] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -24,6 +81,10 @@ export default function CultivationHarvest() {
           sowing_date: sowingDate,
           variety_type: varietyType,
           soil_status_summary: soilSummary.trim() || null,
+          state: stateName,
+          district: stateName === "Tamil Nadu" ? district : null,
+          include_ai_summary: includeAi,
+          language,
         }),
       });
 
@@ -43,8 +104,23 @@ export default function CultivationHarvest() {
     }
   }
 
+  const maxDays = plan?.variety_type === "dry" ? 135 : 95;
+  const clampedDays = plan ? Math.max(0, Math.min(plan.days_since_sowing, maxDays)) : 0;
+  const progressPct = plan ? Math.round((clampedDays / maxDays) * 100) : 0;
+  const currentMeta = plan
+    ? STAGE_META[plan.current_stage.stage_id] || STAGE_META.nursery
+    : STAGE_META.nursery;
+  const currentTimelineIdx = plan
+    ? plan.timeline.findIndex((s) => s.is_current)
+    : -1;
+  const ai = plan?.ai_summary;
+  const priorityStyle =
+    ai && ai.status === "ok"
+      ? PRIORITY_STYLE[ai.care_priority] || PRIORITY_STYLE.medium
+      : null;
+
   return (
-    <div style={{ maxWidth: "960px", margin: "0 auto", padding: "2rem 1rem" }}>
+    <div style={{ maxWidth: "1000px", margin: "0 auto", padding: "2rem 1rem" }}>
       <p
         style={{
           fontSize: "0.75rem",
@@ -61,7 +137,8 @@ export default function CultivationHarvest() {
         Cultivation &amp; Harvest
       </h1>
       <p style={{ color: "#4b5563", marginBottom: "2rem" }}>
-        Explore crop-stage guidance and plan harvest activities for chilli cultivation.
+        Track your chilli lifecycle visually with stage-by-stage guidance, harvest windows,
+        and optional multilingual Gemini AI advice enriched with live weather.
       </p>
 
       {/* Input Form */}
@@ -82,16 +159,13 @@ export default function CultivationHarvest() {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
             gap: "1rem",
             marginBottom: "1rem",
           }}
         >
           <div>
-            <label
-              htmlFor="sowing-date"
-              style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, marginBottom: "0.35rem" }}
-            >
+            <label htmlFor="sowing-date" style={labelStyle}>
               Sowing date
             </label>
             <input
@@ -100,47 +174,62 @@ export default function CultivationHarvest() {
               required
               value={sowingDate}
               onChange={(e) => setSowingDate(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "0.6rem 0.75rem",
-                borderRadius: "8px",
-                border: "1px solid #d1d5db",
-                fontSize: "0.95rem",
-              }}
+              style={inputStyle}
             />
           </div>
 
           <div>
-            <label
-              htmlFor="variety-type"
-              style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, marginBottom: "0.35rem" }}
-            >
+            <label htmlFor="variety-type" style={labelStyle}>
               Chilli type
             </label>
             <select
               id="variety-type"
               value={varietyType}
               onChange={(e) => setVarietyType(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "0.6rem 0.75rem",
-                borderRadius: "8px",
-                border: "1px solid #d1d5db",
-                fontSize: "0.95rem",
-                background: "#fff",
-              }}
+              style={inputStyle}
             >
               <option value="green">Green chilli (fresh harvest)</option>
               <option value="dry">Dry chilli (red ripening)</option>
             </select>
           </div>
+
+          <div>
+            <label htmlFor="cult-state" style={labelStyle}>
+              State
+            </label>
+            <select
+              id="cult-state"
+              value={stateName}
+              onChange={(e) => setStateName(e.target.value)}
+              style={inputStyle}
+            >
+              {STATES.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+
+          {stateName === "Tamil Nadu" && (
+            <div>
+              <label htmlFor="cult-district" style={labelStyle}>
+                District
+              </label>
+              <select
+                id="cult-district"
+                value={district}
+                onChange={(e) => setDistrict(e.target.value)}
+                style={inputStyle}
+              >
+                {TN_DISTRICTS.map((d) => (
+                  <option key={d}>{d}</option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
-        <div style={{ marginBottom: "1.25rem" }}>
-          <label
-            htmlFor="soil-summary"
-            style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, marginBottom: "0.35rem" }}
-          >
+        <div style={{ marginBottom: "1rem" }}>
+          <label htmlFor="soil-summary" style={labelStyle}>
             Soil status note (optional)
           </label>
           <input
@@ -149,14 +238,53 @@ export default function CultivationHarvest() {
             placeholder="e.g., pH 5.2 (low acidic), OC 0.07% (low)"
             value={soilSummary}
             onChange={(e) => setSoilSummary(e.target.value)}
-            style={{
-              width: "100%",
-              padding: "0.6rem 0.75rem",
-              borderRadius: "8px",
-              border: "1px solid #d1d5db",
-              fontSize: "0.95rem",
-            }}
+            style={inputStyle}
           />
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            gap: "1.25rem",
+            flexWrap: "wrap",
+            alignItems: "center",
+            marginBottom: "1.25rem",
+          }}
+        >
+          <label
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.5rem",
+              fontSize: "0.9rem",
+              fontWeight: 500,
+              cursor: "pointer",
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={includeAi}
+              onChange={(e) => setIncludeAi(e.target.checked)}
+            />
+            Add Gemini AI advisory (with live weather)
+          </label>
+
+          {includeAi && (
+            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.9rem", fontWeight: 600 }}>
+              Language
+              <select
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+                style={{ ...inputStyle, width: "auto", padding: "0.4rem 0.65rem" }}
+              >
+                {LANGUAGES.map((l) => (
+                  <option key={l.value} value={l.value}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
 
         <button
@@ -187,7 +315,275 @@ export default function CultivationHarvest() {
       {/* Results */}
       {plan && (
         <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-          {/* Current Stage Card */}
+          {/* Quick Snapshot Metrics */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+              gap: "1rem",
+            }}
+          >
+            <div
+              style={{
+                background: currentMeta.bg,
+                border: `1px solid ${currentMeta.color}40`,
+                borderRadius: "14px",
+                padding: "1rem 1.25rem",
+              }}
+            >
+              <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#4b5563", textTransform: "uppercase" }}>
+                Current Stage
+              </div>
+              <div style={{ fontSize: "1.15rem", fontWeight: 700, color: currentMeta.color, marginTop: "0.25rem" }}>
+                {currentMeta.icon} {plan.current_stage.name}
+              </div>
+            </div>
+
+            <div
+              style={{
+                background: "#f9fafb",
+                border: "1px solid #e5e7eb",
+                borderRadius: "14px",
+                padding: "1rem 1.25rem",
+              }}
+            >
+              <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#4b5563", textTransform: "uppercase" }}>
+                Crop Age
+              </div>
+              <div style={{ fontSize: "1.15rem", fontWeight: 700, color: "#111827", marginTop: "0.25rem" }}>
+                {plan.days_since_sowing < 0
+                  ? `Starts in ${Math.abs(plan.days_since_sowing)} day(s)`
+                  : `Day ${plan.days_since_sowing} of ~${maxDays}`}
+              </div>
+            </div>
+
+            <div
+              style={{
+                background: "#f9fafb",
+                border: "1px solid #e5e7eb",
+                borderRadius: "14px",
+                padding: "1rem 1.25rem",
+              }}
+            >
+              <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#4b5563", textTransform: "uppercase" }}>
+                Harvest Window
+              </div>
+              <div style={{ fontSize: "1rem", fontWeight: 700, color: "#1b4332", marginTop: "0.25rem" }}>
+                {plan.harvest_plan.estimated_start_date} → {plan.harvest_plan.estimated_end_date}
+              </div>
+            </div>
+          </div>
+
+          {/* Visual Lifecycle Progress Bar */}
+          <div
+            style={{
+              background: "#ffffff",
+              border: "1px solid #e5e7eb",
+              borderRadius: "16px",
+              padding: "1.5rem",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem" }}>
+              <h2 style={{ fontSize: "1.1rem", color: "#111827", margin: 0 }}>
+                Lifecycle Progress
+              </h2>
+              <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "#1b4332" }}>
+                {progressPct}% complete
+              </span>
+            </div>
+
+            <div
+              style={{
+                width: "100%",
+                height: "14px",
+                background: "#e5e7eb",
+                borderRadius: "999px",
+                overflow: "hidden",
+                marginBottom: "1.25rem",
+              }}
+            >
+              <div
+                style={{
+                  width: `${progressPct}%`,
+                  height: "100%",
+                  background: "linear-gradient(90deg, #10b981, #1b4332)",
+                  borderRadius: "999px",
+                  transition: "width 0.4s ease",
+                }}
+              />
+            </div>
+
+            {/* 5-Stage Visual Cards */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+                gap: "0.75rem",
+              }}
+            >
+              {plan.timeline.map((stage, idx) => {
+                const meta = STAGE_META[stage.stage_id] || STAGE_META.nursery;
+                const isDone = currentTimelineIdx > idx;
+                return (
+                  <div
+                    key={stage.stage_id}
+                    style={{
+                      padding: "0.9rem",
+                      borderRadius: "12px",
+                      border: stage.is_current
+                        ? `2px solid ${meta.color}`
+                        : isDone
+                        ? "1px solid #86efac"
+                        : "1px solid #e5e7eb",
+                      background: stage.is_current
+                        ? meta.bg
+                        : isDone
+                        ? "#f0fdf4"
+                        : "#f9fafb",
+                      opacity: stage.is_current || isDone ? 1 : 0.78,
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span style={{ fontSize: "1.35rem" }}>{meta.icon}</span>
+                      <span
+                        style={{
+                          fontSize: "0.7rem",
+                          fontWeight: 700,
+                          padding: "2px 8px",
+                          borderRadius: "999px",
+                          background: stage.is_current ? meta.color : "#e5e7eb",
+                          color: stage.is_current ? "#fff" : "#374151",
+                        }}
+                      >
+                        {stage.is_current ? "NOW" : isDone ? "DONE" : meta.intensity}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#4b5563", marginTop: "0.5rem" }}>
+                      {stage.day_range}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: "0.9rem",
+                        fontWeight: stage.is_current ? 700 : 600,
+                        color: stage.is_current ? "#111827" : "#374151",
+                        marginTop: "0.2rem",
+                      }}
+                    >
+                      {stage.name}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Optional Gemini AI Advisory Card */}
+          {ai && ai.status !== "ok" && (
+            <div
+              style={{
+                border: "1px solid #fcd34d",
+                background: "#fef3c7",
+                color: "#92400e",
+                borderRadius: "14px",
+                padding: "1rem 1.25rem",
+                fontSize: "0.9rem",
+              }}
+            >
+              <strong>Gemini AI advisory unavailable</strong>
+              <p style={{ margin: "0.25rem 0 0" }}>{ai.message}</p>
+            </div>
+          )}
+
+          {ai && ai.status === "ok" && (
+            <div
+              style={{
+                background: "#ffffff",
+                border: "1px solid #d1d5db",
+                borderRadius: "16px",
+                padding: "1.5rem",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "0.5rem",
+                  marginBottom: "0.75rem",
+                }}
+              >
+                <h2 style={{ fontSize: "1.2rem", color: "#1b4332", margin: 0 }}>
+                  🤖 Gemini AI Advisory
+                </h2>
+                <span
+                  style={{
+                    background: priorityStyle.bg,
+                    color: priorityStyle.fg,
+                    padding: "0.25rem 0.75rem",
+                    borderRadius: "999px",
+                    fontSize: "0.8rem",
+                    fontWeight: 700,
+                  }}
+                >
+                  {priorityStyle.label}
+                </span>
+              </div>
+
+              <p style={{ color: "#1f2937", lineHeight: 1.6, marginBottom: "1rem" }}>
+                {ai.stage_summary}
+              </p>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                  gap: "1rem",
+                  marginBottom: "1rem",
+                }}
+              >
+                <div>
+                  <h3 style={{ fontSize: "0.95rem", color: "#166534", marginBottom: "0.35rem" }}>
+                    This week's action plan
+                  </h3>
+                  <ul style={{ paddingLeft: "1.2rem", color: "#374151", lineHeight: 1.6, margin: 0 }}>
+                    {ai.this_week_actions.map((item, i) => (
+                      <li key={i}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div>
+                  <h3 style={{ fontSize: "0.95rem", color: "#9a3412", marginBottom: "0.35rem" }}>
+                    Risk watch
+                  </h3>
+                  <ul style={{ paddingLeft: "1.2rem", color: "#374151", lineHeight: 1.6, margin: 0 }}>
+                    {ai.risk_watch.map((item, i) => (
+                      <li key={i}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+
+              <div style={{ background: "#f9fafb", borderRadius: "10px", padding: "0.85rem 1rem", marginBottom: "0.75rem" }}>
+                <p style={{ margin: "0 0 0.4rem", fontSize: "0.9rem", color: "#374151" }}>
+                  <strong>Weather tip:</strong> {ai.weather_tip}
+                </p>
+                <p style={{ margin: 0, fontSize: "0.9rem", color: "#374151" }}>
+                  <strong>Harvest advice:</strong> {ai.harvest_advice}
+                </p>
+              </div>
+
+              <p style={{ margin: "0 0 0.25rem", fontSize: "0.85rem", color: "#4b5563" }}>
+                <strong>Before you act:</strong> {ai.officer_reminder}
+              </p>
+              <p style={{ margin: 0, fontSize: "0.75rem", color: "#6b7280" }}>
+                Generated by {ai.model}.
+              </p>
+            </div>
+          )}
+
+          {/* Current Stage Checklist Card */}
           <div
             style={{
               background: "#f0fdf4",
@@ -196,33 +592,8 @@ export default function CultivationHarvest() {
               padding: "1.5rem",
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
-              <span
-                style={{
-                  fontSize: "0.75rem",
-                  fontWeight: 700,
-                  color: "#166534",
-                  textTransform: "uppercase",
-                }}
-              >
-                Current stage · Day {plan.days_since_sowing}
-              </span>
-              <span
-                style={{
-                  fontSize: "0.8rem",
-                  background: "#dcfce7",
-                  color: "#14532d",
-                  padding: "0.2rem 0.65rem",
-                  borderRadius: "999px",
-                  fontWeight: 600,
-                }}
-              >
-                {plan.variety_type === "green" ? "Green chilli" : "Dry chilli"}
-              </span>
-            </div>
-
-            <h2 style={{ fontSize: "1.5rem", color: "#14532d", margin: "0.4rem 0" }}>
-              {plan.current_stage.name}
+            <h2 style={{ fontSize: "1.25rem", color: "#14532d", margin: "0 0 0.35rem" }}>
+              {currentMeta.icon} {plan.current_stage.name} — Stage Checklist
             </h2>
             <p style={{ color: "#1f2937", marginBottom: "1rem" }}>{plan.current_stage.focus}</p>
 
@@ -254,53 +625,6 @@ export default function CultivationHarvest() {
                   ))}
                 </ul>
               </div>
-            </div>
-          </div>
-
-          {/* 5-Stage Timeline */}
-          <div
-            style={{
-              background: "#ffffff",
-              border: "1px solid #e5e7eb",
-              borderRadius: "16px",
-              padding: "1.5rem",
-            }}
-          >
-            <h2 style={{ fontSize: "1.15rem", color: "#111827", marginBottom: "1rem" }}>
-              Crop-stage timeline
-            </h2>
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-                gap: "0.75rem",
-              }}
-            >
-              {plan.timeline.map((stage) => (
-                <div
-                  key={stage.stage_id}
-                  style={{
-                    padding: "0.85rem",
-                    borderRadius: "10px",
-                    border: stage.is_current ? "2px solid #1b4332" : "1px solid #e5e7eb",
-                    background: stage.is_current ? "#ecfdf5" : "#f9fafb",
-                  }}
-                >
-                  <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#4b5563" }}>
-                    {stage.day_range}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: "0.9rem",
-                      fontWeight: stage.is_current ? 700 : 500,
-                      color: stage.is_current ? "#1b4332" : "#374151",
-                      marginTop: "0.25rem",
-                    }}
-                  >
-                    {stage.name}
-                  </div>
-                </div>
-              ))}
             </div>
           </div>
 

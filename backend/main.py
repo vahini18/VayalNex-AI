@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from soil_rules import analyse_soil
+from cultivation_ai_agent import build_cultivation_ai_advisory
 from cultivation_rules import build_cultivation_plan
 from market_intelligence import MARKET_BENCHMARKS, generate_market_forecast
 from live_market_agent import get_live_market_analysis
@@ -194,15 +195,28 @@ class CultivationPlanRequest(BaseModel):
     sowing_date: date
     variety_type: Literal["green", "dry"] = "green"
     soil_status_summary: Optional[str] = None
+    state: Optional[str] = None
+    district: Optional[str] = None
+    include_ai_summary: bool = False
+    language: Literal["English", "Tamil", "Telugu", "Kannada", "Marathi"] = "English"
 
 
 @app.post("/api/cultivation/plan")
-def cultivation_plan(request: CultivationPlanRequest):
-    return build_cultivation_plan(
+async def cultivation_plan(request: CultivationPlanRequest):
+    result = build_cultivation_plan(
         sowing_date=request.sowing_date,
         variety_type=request.variety_type,
         soil_status_summary=request.soil_status_summary,
     )
+    if request.include_ai_summary:
+        result["ai_summary"] = await run_in_threadpool(
+            build_cultivation_ai_advisory,
+            result,
+            request.state,
+            request.district,
+            request.language,
+        )
+    return result
 
 
 class MarketForecastRequest(BaseModel):
