@@ -19,6 +19,8 @@ from live_market_agent import get_live_market_analysis
 from weather_agent import get_live_weather_advisory
 from disease_vision_agent import analyse_leaf_with_gemini
 from soilgrids_agent import get_soilgrids_profile
+from soil_ai_agent import explain_soil_report
+from soil_ai_agent import explain_soil_report, extract_and_explain_soil_report
 
 BASE_DIR = Path(__file__).parent
 MODEL_PATH = BASE_DIR / "models" / "chilli_disease_model.keras"
@@ -165,13 +167,27 @@ class SoilAnalysisRequest(BaseModel):
     ec_method: Optional[str] = None
     npk_reference: Optional[str] = None
 
+    include_ai_summary: bool = False
+    language: Literal["English", "Tamil", "Telugu", "Kannada", "Marathi"] = "English"
+
 
 @app.post("/api/soil/analyse")
-def soil_analysis(request: SoilAnalysisRequest):
+async def soil_analysis(request: SoilAnalysisRequest):
+    soil_input = request.model_dump(exclude={"include_ai_summary", "language"})
     try:
-        return analyse_soil(**request.model_dump())
+        result = analyse_soil(**soil_input)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error))
+
+    if request.include_ai_summary:
+        result["ai_summary"] = await run_in_threadpool(
+            explain_soil_report,
+            soil_input,
+            result,
+            request.language,
+        )
+
+    return result
 
 
 class CultivationPlanRequest(BaseModel):
@@ -289,7 +305,8 @@ async def disease_vision_analyse(
     return await run_in_threadpool(
         analyse_leaf_with_gemini, contents, mime_type, predictions, language
     )
-# ---------------- Upgrade #4: SoilGrids live soil profile ----------------
+
+
 # ---------------- Upgrade #4: SoilGrids live soil profile ----------------
 class SoilGridsRequest(BaseModel):
     state: str
@@ -308,4 +325,30 @@ async def soilgrids_profile(req: SoilGridsRequest):
         req.depth,
         req.include_ai_summary,
         req.language,
+    )
+@app.post("/api/soil/read-report")
+async def read_soil_report(
+    file: UploadFile = File(...),
+    language: str = Form("English"),
+):
+    allowed_types = {"image/jpeg", "image/png", "image/webp", "application/pdf"}
+    if file.content_type not in allowed_types:
+        raise HTTPException(
+            status_code=415,
+            detail="Upload a JPG, PNG, WEBP, or PDF soil report.",
+        )
+
+    contents = await file.read(MAX_FILE_SIZE + 1)
+    await file.close()
+
+    if not contents:
+        raise HTTPException(status_code=400, detail="The file is empty.")
+    if len(contents) > MAX_FILE_SIZE:
+        raise HTTPException(status_code=413, detail="Report size must be 10 MB or less.")
+
+    return await run_in_threadpool(
+        extract_and_explain_soil_report,
+        contents,
+        file.content_type,
+        language,
     )

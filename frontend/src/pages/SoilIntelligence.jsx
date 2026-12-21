@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -170,6 +169,13 @@ export default function SoilIntelligence() {
   const [loading, setLoading] = useState(false);
   const [apiReady, setApiReady] = useState(false);
 
+  // Optional Gemini AI explanation for manual soil report + OCR reader
+  const [reportAi, setReportAi] = useState(false);
+  const [reportLanguage, setReportLanguage] = useState("English");
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrMsg, setOcrMsg] = useState("");
+  const [ocrResult, setOcrResult] = useState(null);
+
   // SoilGrids regional profile (Upgrade #4)
   const [sgState, setSgState] = useState(STATES[0]);
   const [sgDistrict, setSgDistrict] = useState("Ramanathapuram");
@@ -239,6 +245,8 @@ export default function SoilIntelligence() {
     }
 
     setError("");
+    setOcrMsg("");
+    setOcrResult(null);
     setReport(file);
   }
 
@@ -268,7 +276,11 @@ export default function SoilIntelligence() {
       const response = await fetch(`${API_URL}/api/soil/analyse`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(enteredValues),
+        body: JSON.stringify({
+          ...enteredValues,
+          include_ai_summary: reportAi,
+          language: reportLanguage,
+        }),
       });
 
       const data = await response.json();
@@ -336,6 +348,58 @@ export default function SoilIntelligence() {
     setPrefilled(true);
     setPrefillMsg("Copied into the form below. Replace these with your lab values when you have them.");
   }
+
+  // Read uploaded soil report (image or PDF) using Gemini, auto-fill form & show explanation.
+  async function readReportWithGemini() {
+    if (!report || ocrLoading) return;
+    setOcrLoading(true);
+    setOcrMsg("");
+    setOcrResult(null);
+    setError("");
+
+    try {
+      const formData = new FormData();
+      formData.append("file", report);
+      formData.append("language", reportLanguage);
+
+      const response = await fetch(`${API_URL}/api/soil/read-report`, {
+        method: "POST",
+        body: formData,
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(typeof data.detail === "string" ? data.detail : "Could not read the report.");
+      }
+
+      setOcrResult(data);
+
+      if (data.status === "ok" && data.extracted) {
+        const updates = {};
+        for (const [key, val] of Object.entries(data.extracted)) {
+          if (val !== null && val !== undefined) {
+            updates[key] = String(val);
+          }
+        }
+        const count = Object.keys(updates).length;
+        if (count > 0) {
+          setValues((previous) => ({ ...previous, ...updates }));
+          setOcrMsg(`Extracted ${count} value(s) into the form. Verify them against your paper report before clicking Analyse.`);
+        } else {
+          setOcrMsg("No matching numeric values were clearly readable. Please enter them manually.");
+        }
+      }
+    } catch (err) {
+      setError(err.message || "Unable to read the report right now.");
+    } finally {
+      setOcrLoading(false);
+    }
+  }
+
+  const reportAiData = result?.ai_summary;
+  const reportSuit =
+    reportAiData && reportAiData.status === "ok"
+      ? SUITABILITY_STYLE[reportAiData.suitability_level] || SUITABILITY_STYLE.fair
+      : null;
 
   return (
     <div className="app">
@@ -439,6 +503,29 @@ export default function SoilIntelligence() {
               </p>
             )}
 
+            <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center", marginTop: 14 }}>
+              <label style={{ ...sgLabel, flexDirection: "row", alignItems: "center", gap: 8, fontWeight: 500 }}>
+                <input
+                  type="checkbox"
+                  checked={reportAi}
+                  onChange={(e) => setReportAi(e.target.checked)}
+                />
+                Add Gemini explanation
+              </label>
+              {reportAi && (
+                <label style={{ ...sgLabel, flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  Language
+                  <select
+                    style={sgInput}
+                    value={reportLanguage}
+                    onChange={(e) => setReportLanguage(e.target.value)}
+                  >
+                    {LANGUAGES.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+
             <button
               className="primary-button soil-analyse-button"
               type="button"
@@ -464,8 +551,8 @@ export default function SoilIntelligence() {
           <section className="module-card soil-report-card">
             <h2>Upload a soil report</h2>
             <p className="module-description">
-              Select a report to keep it visible while you manually enter its
-              measurements.
+              Upload a JPG, PNG, WEBP, or PDF lab report to auto-fill the form
+              and get a plain-language AI explanation.
             </p>
 
             <label className="drop-zone soil-report-drop" htmlFor="soil-report">
@@ -492,16 +579,71 @@ export default function SoilIntelligence() {
                 <button
                   className="remove-button"
                   type="button"
-                  onClick={() => setReport(null)}
+                  onClick={() => {
+                    setReport(null);
+                    setOcrMsg("");
+                    setOcrResult(null);
+                  }}
                 >
                   Remove report
                 </button>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginTop: 10 }}>
+                  <select
+                    style={sgInput}
+                    value={reportLanguage}
+                    onChange={(e) => setReportLanguage(e.target.value)}
+                  >
+                    {LANGUAGES.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+                  </select>
+                  <button
+                    className="primary-button"
+                    type="button"
+                    onClick={readReportWithGemini}
+                    disabled={ocrLoading || !apiReady}
+                  >
+                    {ocrLoading ? "Reading report…" : "Read & Explain with Gemini →"}
+                  </button>
+                </div>
+                {ocrMsg && <p className="prediction-progress" style={{ marginTop: 8 }}>{ocrMsg}</p>}
               </div>
             )}
 
+            {ocrResult && ocrResult.status !== "ok" && (
+              <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 14, marginTop: 12 }}>
+                <strong>Could not read report</strong>
+                <p style={{ margin: "6px 0 0", fontSize: 14 }}>{ocrResult.message}</p>
+              </div>
+            )}
+
+            {ocrResult && ocrResult.status === "ok" && (() => {
+              const s = SUITABILITY_STYLE[ocrResult.suitability_level] || SUITABILITY_STYLE.fair;
+              return (
+                <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 16, marginTop: 12, background: "#fff" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                    <h3 style={{ margin: 0 }}>AI report explanation</h3>
+                    <span style={{ background: s.bg, color: s.fg, padding: "4px 12px", borderRadius: 999, fontWeight: 700, fontSize: 13 }}>
+                      {s.label}
+                    </span>
+                  </div>
+                  <p>{ocrResult.report_summary}</p>
+                  <h4 style={{ marginBottom: 4 }}>Suitability for chilli</h4>
+                  <p style={{ margin: 0 }}>{ocrResult.chilli_suitability}</p>
+                  <h4 style={{ marginBottom: 4 }}>Recommended action steps</h4>
+                  <ul style={{ margin: 0, paddingLeft: 20 }}>
+                    {ocrResult.action_steps.map((step, i) => <li key={i}>{step}</li>)}
+                  </ul>
+                  <h4 style={{ marginBottom: 4 }}>Before you act</h4>
+                  <p style={{ margin: 0 }}>{ocrResult.officer_reminder}</p>
+                  <p style={{ fontSize: 12, color: "#4b5563", marginBottom: 0 }}>
+                    Generated by {ocrResult.model}. Always verify extracted numbers against your original report.
+                  </p>
+                </div>
+              );
+            })()}
+
             <p className="prediction-notice">
-              Report text is not automatically extracted. Copy the values
-              from the report into the form, and verify units before analysis.
+              Always verify extracted numbers and units against your original
+              laboratory report before running the analysis.
             </p>
           </section>
         </div>
@@ -580,6 +722,36 @@ export default function SoilIntelligence() {
                 <li key={item}>{item}</li>
               ))}
             </ul>
+
+            {reportAiData && reportAiData.status !== "ok" && (
+              <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 16, marginTop: 16 }}>
+                <strong>Gemini AI explanation unavailable</strong>
+                <p style={{ margin: "6px 0 0", fontSize: 14 }}>{reportAiData.message}</p>
+              </div>
+            )}
+
+            {reportAiData && reportAiData.status === "ok" && (
+              <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 16, marginTop: 16, background: "#fff" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                  <h3 style={{ margin: 0 }}>Gemini AI explanation</h3>
+                  <span style={{ background: reportSuit.bg, color: reportSuit.fg, padding: "4px 12px", borderRadius: 999, fontWeight: 700, fontSize: 13 }}>
+                    {reportSuit.label}
+                  </span>
+                </div>
+                <p>{reportAiData.report_summary}</p>
+                <h4 style={{ marginBottom: 4 }}>Suitability for chilli</h4>
+                <p style={{ margin: 0 }}>{reportAiData.chilli_suitability}</p>
+                <h4 style={{ marginBottom: 4 }}>Recommended action steps</h4>
+                <ul style={{ margin: 0, paddingLeft: 20 }}>
+                  {reportAiData.action_steps.map((s, i) => <li key={i}>{s}</li>)}
+                </ul>
+                <h4 style={{ marginBottom: 4 }}>Before you act</h4>
+                <p style={{ margin: 0 }}>{reportAiData.officer_reminder}</p>
+                <p style={{ fontSize: 12, color: "#4b5563", marginBottom: 0 }}>
+                  Generated by {reportAiData.model}.
+                </p>
+              </div>
+            )}
 
             <p className="prediction-notice">{result.notice}</p>
           </section>
